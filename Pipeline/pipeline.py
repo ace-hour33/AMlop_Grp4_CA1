@@ -1,6 +1,7 @@
 # Controls when each stage of the ETL pipeline runs
 
 import argparse
+import sys
 
 from ingestion import ingest_batch
 
@@ -16,14 +17,21 @@ def main():
 
     args = parser.parse_args()
 
-    customers, orders, labels = ingest_batch(
-        args.customers,
-        args.orders,
-        args.labels
-    )
+    try:
+        customers, orders, labels = ingest_batch(
+            args.customers,
+            args.orders,
+            args.labels
+        )
+
+    except ValueError as e:
+        print(f"\nETL failed: {e}", file=sys.stderr)
+        print("Batch processing stopped.", file=sys.stderr)
+        return 1
 
     print("\nBatch ingestion completed successfully.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
