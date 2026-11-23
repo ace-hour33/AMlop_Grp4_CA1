@@ -36,7 +36,8 @@ cc = pd.concat({n: d.country_code.value_counts() for n, d in
                 {"customers": customers_raw, "orders": orders_raw, "labels": labels_raw}.items()}, axis=1).fillna(0).astype(int)
 print("country_code — lower-case variants appear as separate categories:"); display(cc)
 
-print("customers.mobile_verified:"); display(customers_raw.mobile_verified.astype(str).value_counts().to_frame("rows"))
+print("customers.mobile_verified:");
+display(customers_raw.mobile_verified.astype(str).value_counts().to_frame("rows"))
 print("orders.collect_type:");      display(orders_raw.collect_type.value_counts().to_frame("rows"))
 print("orders.payment_method (note 'on Delivery' / 'payment on delivery' / 'payment on Delivery', 'Online Banking' / 'online banking'):")
 display(orders_raw.payment_method.value_counts(dropna=False).to_frame("rows"))
