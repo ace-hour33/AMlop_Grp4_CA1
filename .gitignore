@@ -17,3 +17,6 @@ __pycache__/
 # Local MLflow outputs
 mlruns/
 mlartifacts/
+
+# CSV files
+Datasets/*.csv

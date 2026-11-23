@@ -3,7 +3,12 @@
 import argparse
 import sys
 
-from ingestion import ingest_batch
+from .ingestion import ingest_batch
+from DataProcessing.cleaning import (
+    clean_customers,
+    clean_orders,
+    clean_labels
+)
 
 
 def main():
@@ -23,6 +28,18 @@ def main():
             args.orders,
             args.labels
         )
+
+        audit = {}
+
+        customers = clean_customers(customers, audit)
+        orders = clean_orders(orders, audit)
+        labels = clean_labels(labels, audit)
+
+        print("\nCleaning completed.")
+        print(f"Customers: {len(customers):,}")
+        print(f"Orders: {len(orders):,}")
+        print(f"Labels: {len(labels):,}")
+        print("Audit:", audit)
 
     except ValueError as e:
         print(f"\nETL failed: {e}", file=sys.stderr)
