@@ -1,6 +1,3 @@
-CREATE DATABASE IF NOT EXISTS spbuy;
-USE spbuy;
-
 CREATE TABLE IF NOT EXISTS customers (
     country_code                        CHAR(2),
     customer_id                         CHAR(10),
