@@ -47,7 +47,7 @@ def main():
         print("Batch processing stopped.", file=sys.stderr)
         return 1
 
-    print("\nBatch ingestion completed successfully.")
+    print("\nBatch ingestion and cleaning completed successfully.")
     return 0
 
 
