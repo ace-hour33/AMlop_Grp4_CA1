@@ -80,3 +80,35 @@ CATEGORICAL_FEATURES = [
 ]
 
 FEATURES = NUMERIC_FEATURES + BINARY_FEATURES + CATEGORICAL_FEATURES
+
+
+def prepare_training_data(customers, orders, labels):
+    """Join cleaned datasets and generate model features."""
+
+    data = labels.merge(
+        orders,
+        on=["country_code", "order_id"],
+        how="left",
+        validate="one_to_one",
+        indicator="order_match"
+    )
+
+    if (data["order_match"] != "both").any():
+        raise ValueError("Some labels have no matching orders.")
+
+    data = data.drop(columns="order_match")
+
+    data = data.merge(
+        customers,
+        on=["country_code", "customer_id"],
+        how="left",
+        validate="many_to_one",
+        indicator="customer_match"
+    )
+
+    if (data["customer_match"] != "both").any():
+        raise ValueError("Some labels have no matching customers.")
+
+    return engineer_features(
+        data.drop(columns="customer_match")
+    )
