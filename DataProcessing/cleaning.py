@@ -44,7 +44,7 @@ def parse_order_date(s):
     s = s.astype("string").str.strip()
     result = pd.Series(
         pd.NaT, index=s.index, 
-        type="datetime64[ns]"
+        dtype="datetime64[ns]"
     )
 
     for fmt in ORDER_DATE_FORMATS:
