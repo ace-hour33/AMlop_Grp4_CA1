@@ -19,4 +19,4 @@ mlruns/
 mlartifacts/
 
 # CSV files
-Datasets/*.csv
+Datasets/

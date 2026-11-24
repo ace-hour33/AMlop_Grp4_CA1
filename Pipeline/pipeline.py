@@ -7,7 +7,8 @@ from .ingestion import ingest_batch
 from DataProcessing.cleaning import (
     clean_customers,
     clean_orders,
-    clean_labels
+    clean_labels,
+    cleaning_summary
 )
 
 
@@ -29,17 +30,17 @@ def main():
             args.labels
         )
 
-        audit = {}
+        cleaning_summary.clear()
 
-        customers = clean_customers(customers, audit)
-        orders = clean_orders(orders, audit)
-        labels = clean_labels(labels, audit)
+        customers = clean_customers(customers)
+        orders = clean_orders(orders)
+        labels = clean_labels(labels)
 
         print("\nCleaning completed.")
         print(f"Customers: {len(customers):,}")
         print(f"Orders: {len(orders):,}")
         print(f"Labels: {len(labels):,}")
-        print("Audit:", audit)
+        print("Cleaning summary:", cleaning_summary)
 
     except ValueError as e:
         print(f"\nETL failed: {e}", file=sys.stderr)
