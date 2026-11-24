@@ -12,6 +12,21 @@ On AWS Academy Learner Lab:
 6. Infrastructure: single instance, instance type `t3.medium` only.
 7. Create the environment.
 
+## Configuration
+
+Database and MLflow settings are read from a `.env` file in the repository root, so they can be changed without editing code.
+
+Copy the `.env.example` to `.env` and fill in your own values. It is git-ignored, so it shouldn't be committed.
+
+| Variable | Description |
+| --- | --- |
+| `DB_HOST` | RDS MySQL endpoint |
+| `DB_PORT` | MySQL port (default `3306`) |
+| `DB_USER` | Database username |
+| `DB_PASSWORD` | Database password |
+| `DB_NAME` | Database name |
+| `MLFLOW_TRACKING_URI` | MLflow tracking server URL |
+
 ## Automated ETL Pipeline
 
 The ETL pipeline automatically retrieves incoming customer,
