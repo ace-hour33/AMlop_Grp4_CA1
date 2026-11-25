@@ -3,7 +3,7 @@
 # Place the DB login details in the .env file in the repository root.
 #
 # pip install pymysql python-dotenv
-# python Pipeline/load_db.py
+# python -m Pipeline.load_db
 
 import os
 from pathlib import Path
@@ -12,7 +12,7 @@ import pandas as pd
 import pymysql
 from dotenv import load_dotenv
 
-from ingestion import EXPECTED_COLUMNS
+from .ingestion import EXPECTED_COLUMNS
 
 PRIMARY_KEYS = {
     "customers": ["country_code", "customer_id"],
@@ -44,15 +44,30 @@ def upsert(conn, table, df):
 
     with conn.cursor() as cur:
         cur.executemany(sql, rows)
-        conn.commit()
         cur.execute(f"SELECT COUNT(*) FROM {table}")
         print(f"{table} now has {cur.fetchone()[0]} rows")
 
 
 def load_to_rds(conn, customers, orders, labels):
-    upsert(conn, "customers", customers)
-    upsert(conn, "orders", orders)
-    upsert(conn, "labels", labels) # Last because FKs to customers and orders
+    try:
+        upsert(conn, "customers", customers)
+        upsert(conn, "orders", orders)
+        upsert(conn, "labels", labels)
+
+        conn.commit()
+        print("All tables loaded successfully.")
+
+    except Exception:
+        conn.rollback()
+        print("Database loading failed. Changes rolled back.")
+        raise
+
+
+def load_cleaned_batch(customers, orders, labels):
+    # Load cleaned DataFrames into RDS using one transaction.
+    with connect() as conn:
+        load_to_rds(conn, customers, orders, labels)
+
 
 def main():
     folder = Path(__file__).resolve().parents[1] / "cleaned"
@@ -61,8 +76,7 @@ def main():
     orders = pd.read_csv(folder / "orders_clean.csv", dtype=id_cols)
     labels = pd.read_csv(folder / "labels_clean.csv", dtype=id_cols)
 
-    with connect() as connection:
-        load_to_rds(connection, customers, orders, labels)
+    load_cleaned_batch(customers, orders, labels)
     print("Loaded!")
 
 if __name__ == "__main__":
