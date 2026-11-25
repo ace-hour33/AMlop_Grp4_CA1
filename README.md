@@ -16,7 +16,7 @@ On AWS Academy Learner Lab:
 
 The original MLflow server created above (`mlflow/mlflow-eb.zip`) kept its backend store in SQLite (`/mlflow/mlflow.db`) and its artifacts in a local folder (`/mlflow/artifacts`), both inside the Docker container.
 
-The limitations below and the AWS alternatives were explored in one conversation with Claude on the web: [Link](https://claude.ai/share/55f815e6-100f-4483-bba5-d187a11cb87a).
+The limitations below and the AWS alternatives were explored in one conversation with Claude on the web: [Link](https://claude.ai/share/55f815e6-100f-4483-bba5-d187a11cb87a). A local copy of the conversation is in [docs/GenAI_RobustMLFlow_Conversation.html](docs/GenAI_RobustMLFlow_Conversation.html).
 
 ### Limitations of the original setup
 
@@ -30,7 +30,7 @@ The limitations below and the AWS alternatives were explored in one conversation
 
 **Concurrency and scaling**
 - SQLite allows only one writer at a time. When several team members log at once, logging can fail with `database is locked`.
-- All data sits on one instance, so the environment can't scale beyond it.
+- All data sits on one instance with no failover. If the instance fails, the server is down until Elastic Beanstalk replaces it, and the data is lost with it.
 
 **Storage and deployment**
 - The nginx proxy in front of Elastic Beanstalk rejects uploads over 1 MB by default (`413 Request Entity Too Large`), so larger model files fail to log.
@@ -39,7 +39,83 @@ The limitations below and the AWS alternatives were explored in one conversation
 
 **Security**
 - The server is open to the internet over plain HTTP with no login. Anyone with the URL can view or delete runs, or move the champion alias.
-- Without a login, any MLflow flaw that doesn't need authentication is open to anyone on the internet. For example, CVE-2026-64849 lets an attacker with no login reach the instance's cloud credentials. It was fixed in MLflow 3.15.0, and our server runs 3.18.0, which isn't affected.
+- Without a login, any MLflow flaw that doesn't need authentication is open to anyone on the internet. For example, attackers began scanning for MLflow servers exposed to the internet within hours of CVE-2026-64849 being disclosed, looking for cloud credentials. It was fixed in MLflow 3.15.0, and our server runs 3.18.0, which isn't affected.
+
+### Chosen design
+
+**Backend store: a separate database on the existing RDS MySQL instance**
+
+The server now stores experiments, runs, metrics and the model registry in a new `mlflow` database on the RDS MySQL instance that already holds the application data. It connects as an `mlflow` user that can only access that database.
+
+- MySQL handles several team members logging at the same time, which SQLite can't.
+- The data lives outside the container and is covered by RDS automated backups, so redeploys and instance replacements don't lose runs or registered models.
+- Reusing the existing instance uses less of the Learner Lab budget than creating a second one. Running out of budget deletes every resource in the account.
+- The database uses the `utf8mb4_bin` collation, so names are case-sensitive. MySQL's default collation would treat parameters like `lr` and `LR` as duplicates, and MLflow would fail to save them.
+- The `mlflow` user can't read or change the application's tables.
+
+**Artifact store: S3, through the MLflow server**
+
+Model files, plots and other artifacts are stored in an S3 bucket. Clients upload them through the MLflow server, which writes to S3 using the instance's role (`LabInstanceProfile`). Nobody needs AWS access keys, which in Learner Lab are temporary anyway.
+
+**Server changes (`mlflow/mlflow-rds-s3.zip`)**
+
+- MLflow pinned to 3.18.0, with PyMySQL 1.2.4, cryptography 50.0.2 and boto3 1.44.11. A newer MLflow refuses to start until `mlflow db upgrade` has been run against the database, so an unpinned redeploy could take the server down. 3.18.0 also includes the fix for CVE-2026-64849.
+- The connection to RDS is encrypted (TLS). The image downloads AWS's RDS certificate bundle and `MLFLOW_MYSQL_SSL_CA` points MLflow at it so the server can verify RDS over TLS.
+- The store locations and the database password come from Elastic Beanstalk environment properties.
+- The nginx upload limit is raised from Elastic Beanstalk's default of 1 MB to 1 GB (`.platform/nginx/conf.d/client_max_body_size.conf`) so models over 1 MB can be logged.
+- Allowed hosts and CORS origins are set to our domain instead of `*`, so other websites open in a teammate's browser can't send requests to the server.
+- The server runs as a non-root user inside the container.
+- The database connection pool is kept small (2 connections, up to 3 extra under heavy load) so MLflow doesn't use up connections the application needs.
+
+**Alternatives we rejected**
+
+- A new RDS PostgreSQL instance: it works the same for MLflow but we already had a MySQL instance.
+- Moving the SQLite file to EFS: it keeps SQLite's one-writer limit, and SQLite's file locking is unreliable on network file systems.
+- Limiting port 80 (the MLflow UI) to our IP addresses: we work from home and school, so our IP addresses change.
+- Limiting port 3306 on the RDS security group to the Elastic Beanstalk security group: RDS and Elastic Beanstalk are in different VPCs, so one group can't reference the other. The server reaches RDS through its public endpoint instead, so the rule allows `0.0.0.0/0`.
+
+### Deploying the robust server
+
+1. **Create the database and user:** Connect to the RDS instance as the master user (for example with MySQL Workbench) and run:
+   ```sql
+   CREATE DATABASE mlflow CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+   CREATE USER 'mlflow'@'%' IDENTIFIED BY '<password>';
+   GRANT ALL PRIVILEGES ON mlflow.* TO 'mlflow'@'%';
+   ```
+2. **Allow MLflow to create its triggers:** MLflow's first start fails with MySQL error 1419 because binary logging is on and RDS gives no user the SUPER privilege, it also needs to set up database tables and triggers. To fix it:
+   1. RDS -> Parameter groups -> Create parameter group: MySQL Community, family `mysql8.4`, name `mlflow-mysql84`.
+   2. Edit the group and set `log_bin_trust_function_creators` to `1`.
+   3. RDS -> Databases -> the instance -> Modify -> DB parameter group: `mlflow-mysql84` -> Apply immediately.
+   4. Reboot the instance.
+3. **Create the S3 bucket:** In `us-east-1` with Block all public access on. No bucket policy is needed, because the server reaches S3 through `LabInstanceProfile`.
+4. **Open port 3306 on the RDS security group:** Our RDS instance and Elastic Beanstalk environment are in different VPCs, so the server connects to RDS's public endpoint and the security group can't reference the Elastic Beanstalk one. Add an inbound rule: type MYSQL/Aurora (3306), source `0.0.0.0/0`.
+5. **Create or update the Elastic Beanstalk environment:** Follow [Deployment of MLFlow Tracking Server](#deployment-of-mlflow-tracking-server) above, but upload `mlflow/mlflow-rds-s3.zip`, and add the environment properties below in the "Configure updates, monitoring, and logging" step.
+
+#### Environment properties
+
+| Name | Value |
+| --- | --- |
+| `MLFLOW_BACKEND_STORE_URI` | `mysql+pymysql://mlflow:<password>@<rds-endpoint>:3306/mlflow` |
+| `MLFLOW_ARTIFACTS_DESTINATION` | `s3://<bucket>/mlflow-artifacts` |
+| `MLFLOW_SERVER_ALLOWED_HOSTS` | The environment's domain, without `http://` |
+| `MLFLOW_SERVER_CORS_ALLOWED_ORIGINS` | `http://` followed by the environment's domain, without a trailing slash |
+| `AWS_DEFAULT_REGION` | `us-east-1` |
+
+#### Files
+
+| File | Contents |
+| --- | --- |
+| `mlflow/mlflow-eb.zip` | The original server kept for comparison. |
+| `mlflow/mlflow-rds-s3.zip` | The current server using RDS MySQL and S3. |
+
+### Summary of changes
+
+| Service | What changed |
+| --- | --- |
+| Amazon RDS (MySQL 8.4) | New `mlflow` database (`utf8mb4_bin`) and an `mlflow` user that can only access it, on the existing instance. This is our backend store for experiments, runs, metrics and the model registry. New parameter group `mlflow-mysql84` with `log_bin_trust_function_creators = 1`, so MLflow can create its triggers. |
+| RDS security group | Opened inbound port 3306 to `0.0.0.0/0`. RDS and Elastic Beanstalk are in different VPCs, so the server reaches RDS through its public endpoint and can't be allowed by security group. |
+| Amazon S3 | New bucket with Block Public Access on as the artifact store, reached through the MLflow server. |
+| Elastic Beanstalk | New application version `mlflow-rds-s3.zip`: MLflow pinned to 3.18.0, PyMySQL, cryptography and boto3 added, store locations read from environment properties, non-root user, 1 worker with GenAI background jobs off, nginx upload limit raised to 1 GB. |
 
 ## Configuration
 
@@ -54,7 +130,7 @@ Copy the `.env.example` to `.env` and fill in your own values. It is git-ignored
 | `DB_USER` | Database username |
 | `DB_PASSWORD` | Database password |
 | `DB_NAME` | Database name |
-| `MLFLOW_TRACKING_URI` | MLflow tracking server URL |
+| `MLFLOW_TRACKING_URI` | MLflow tracking server URL: the Elastic Beanstalk environment's URL (without the port) |
 
 ## Automated ETL Pipeline
 
