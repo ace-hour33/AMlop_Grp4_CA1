@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from .ingestion import ingest_batch
+from .load_db import load_cleaned_batch
 from DataProcessing.cleaning import (
     clean_customers,
     clean_orders,
@@ -42,12 +43,15 @@ def main():
         print(f"Labels: {len(labels):,}")
         print("Cleaning summary:", cleaning_summary)
 
-    except ValueError as e:
+        load_cleaned_batch(customers, orders, labels)
+        print("RDS loading completed.")
+
+    except Exception as e:
         print(f"\nETL failed: {e}", file=sys.stderr)
         print("Batch processing stopped.", file=sys.stderr)
         return 1
 
-    print("\nBatch ingestion and cleaning completed successfully.")
+    print("\nBatch ingestion, cleaning and RDS loading completed successfully.")
     return 0
 
 
