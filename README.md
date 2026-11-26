@@ -131,6 +131,7 @@ Copy the `.env.example` to `.env` and fill in your own values. It is git-ignored
 | `DB_PASSWORD` | Database password |
 | `DB_NAME` | Database name |
 | `MLFLOW_TRACKING_URI` | MLflow tracking server URL: the Elastic Beanstalk environment's URL (without the port) |
+| `MLFLOW_EXPERIMENT_NAME` | MLflow experiment the training runs are logged to (default `spbuy-fraud-detection`) |
 
 ## Automated ETL Pipeline
 
@@ -182,3 +183,62 @@ python Pipeline/pipeline.py --help
 - Database transaction and failure handling.
 - Automated model retraining.
 - Automated MLflow experiment logging.
+
+## Model Training
+
+Everyone's models are trained and tested on the same customer-grouped split, scored with the same metrics and logged to MLflow the same way, so all runs can be compared fairly.
+
+### Training your model
+
+1. Install the dependencies with `python -m pip install -r requirements.txt` and fill in `.env` (see [Configuration](#configuration)). The Learner Lab session must be running: the data comes from RDS and the runs go to MLflow.
+2. Copy [Training/models/_example.py](Training/models/_example.py) to `Training/models/<github-username>.py`. The file name is your member name in MLflow.
+3. Put your first model in `VERSIONS`:
+   ```python
+   VERSIONS = [
+       Version(
+           model="logistic-regression",
+           classifier=LogisticRegression(max_iter=1000),
+           notes="Linear model on all the shared features.",
+       ),
+   ]
+   ```
+   `model` is a short name for the run name. `classifier` is any unfitted scikit-learn classifier with `predict_proba()`. The shared code puts the team's preprocessing in front of it and logs its settings as params.
+4. From the repository root, try it on 10% of the data. Nothing is logged:
+   ```powershell
+   python -m Training.train <github-username> --quick
+   ```
+5. Train it on all the data and log it to MLflow:
+   ```powershell
+   python -m Training.train <github-username>
+   ```
+   It prints the metrics, compares them with your previous version and links to the run.
+6. For version 2, add a new `Version` to the end of `VERSIONS` with `problem` (which problem in version 1 it targets) and `change` (what you changed). It can't be logged without them. Then run step 5 again.
+7. Open a pull request with your file. If your model needs a library that isn't in `requirements.txt`, add it, so the ETL pipeline can retrain your model.
+
+[Training/training_template.ipynb](Training/training_template.ipynb) does steps 4 and 5 from Jupyter. Copy it to `Training/<github-username>.ipynb` first.
+
+- Don't delete or reorder versions: the first one is v1, the second v2, and so on. `--version 1` trains an older one.
+- Keep training under about 30 seconds. The ETL pipeline retrains every member's latest version and has to finish within 3 minutes, so slower models print a warning.
+- `features=[...]` trains on a subset of `FEATURES` from [DataProcessing/features.py](DataProcessing/features.py).
+- `--source csv` reads `cleaned/*_clean.csv` (written by notebook 1) instead of RDS.
+
+### What each run logs
+
+- **Name and tags:** runs are named `{batch}-{member}-{model}-v{version}`, for example `base-kylertehh-logistic-regression-v1`, and tagged with `member`, `model`, `version`, `batch`, `source` and `split_id`. Runs started by a member use the batch `base`.
+- **Version 2 and later:** `problem` and `change` tags, which also make up the run's description.
+- **Metrics on the test split:** the fraud-class `precision`, `recall` and `f1` at the model's default threshold, `pr_auc`, `roc_auc`, and `precision_at_5pct` and `recall_at_5pct` (within the 5% of orders the model ranks most likely to be fraud). On the training split, `train_pr_auc` and `train_roc_auc`: if they're much higher than the test ones, the model is overfitting. Also `train_time_s`.
+- **Params:** the classifier's name and settings, plus `source`, `n_train`, `n_test`, `test_fraud_rate`, `n_features` and `min_category_count`.
+- **Artifacts:** the model, `confusion_matrix.png` and `features.json` (the features it was trained on). The model's `predict` runs `predict_proba`, so a registered model returns fraud probabilities, not 0/1.
+
+`split_id` is a fingerprint of the test orders. Runs with the same `split_id` were tested on the same orders. To see one member's runs in the MLflow UI, search for `tags.member = '<github-username>'` in the `spbuy-fraud-detection` experiment.
+
+### Retraining every model
+
+`train_all` retrains the latest version in every file in `Training/models/` (files starting with `_` are skipped) on one split of the data in RDS, and logs them. The ETL pipeline calls it after loading a batch:
+
+```python
+from Training.train import train_all
+train_all(batch="<batch-name>")
+```
+
+or, from the command line, `python -m Training.train --all --batch <batch-name>`. `batch` goes into every run name, so the runs from each ETL run can be told apart. The results are printed sorted by `pr_auc`. If a model fails, the others still run; the failures are printed at the end and raised as a `RuntimeError`.
