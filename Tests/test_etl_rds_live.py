@@ -129,6 +129,7 @@ try:
                 "--customers", f"{base_url}/customers.csv",
                 "--orders", f"{base_url}/orders.csv",
                 "--labels", f"{base_url}/labels.csv",
+                "--skip-retrain",
             ]):
                 result = pipeline.main()
 
