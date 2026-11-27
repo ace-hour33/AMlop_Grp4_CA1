@@ -22,3 +22,6 @@ mlartifacts/
 Datasets/
 cleaned/
 *_base.csv
+
+# Local MLflow database
+mlflow.db
