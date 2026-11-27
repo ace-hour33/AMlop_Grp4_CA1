@@ -5,6 +5,7 @@ Trust & Safety's current rule, which every model should beat.
 It flags an order if its value is over X SGD and the account is less than 1 day old. X is the threshold that gives the best F1 on the training split.
 
 (Logged as the order_value_threshold_sgd param.)
+Log to MLFlow: python -m Training.train baseline_rule
 """
 
 import numpy as np
