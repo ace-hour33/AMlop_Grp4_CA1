@@ -1,5 +1,10 @@
+matplotlib
+mlflow==3.18.0
 numpy
 pandas
+seaborn
+pymysql
+python-dotenv
 scikit-learn
 pymysql>=1.2.4
 python-dotenv

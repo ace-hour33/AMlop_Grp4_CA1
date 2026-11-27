@@ -20,3 +20,5 @@ mlartifacts/
 
 # CSV files
 Datasets/
+cleaned/
+*_base.csv
