@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+import time
 
 from .ingestion import ingest_batch
 from .load_db import connect, load_cleaned_batch
@@ -119,4 +120,24 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    start_time = time.perf_counter()
+
+    try:
+        exit_code = main()
+    except Exception as e:
+        print(f"\nUnexpected pipeline failure: {e}", file=sys.stderr)
+        exit_code = 1
+
+    elapsed = time.perf_counter() - start_time
+    print(f"\nTotal pipeline runtime: {elapsed:.2f} seconds")
+
+    if exit_code != 0:
+        print("3-minute target: NOT VERIFIED (pipeline failed)")
+    elif "--skip-retrain" in sys.argv[1:]:
+        print("3-minute target: NOT VERIFIED (retraining skipped)")
+    elif elapsed < 180:
+        print("3-minute target: PASSED")
+    else:
+        print("3-minute target: NOT MET")
+
+    sys.exit(exit_code)
