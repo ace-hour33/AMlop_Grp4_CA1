@@ -7,6 +7,7 @@ import sys
 from .ingestion import ingest_batch
 from .load_db import connect, load_cleaned_batch
 from .training_data import fetch_training_data
+from .retraining import retrain_latest_models
 
 from DataProcessing.cleaning import (
     clean_customers,
@@ -45,6 +46,11 @@ def main():
     parser.add_argument("--customers", required=True)
     parser.add_argument("--orders", required=True)
     parser.add_argument("--labels", required=True)
+    parser.add_argument(
+        "--skip-retrain",
+        action="store_true",
+        help="Skip model retraining for ETL-only testing"
+    )
 
     args = parser.parse_args()
 
@@ -76,8 +82,8 @@ def main():
         print("Batch processing stopped.", file=sys.stderr)
         return 1
 
-    # Stage 2: Retrieve combined data and engineer model features.
-    # The RDS write transaction has already committed at this point.
+    # Stage 2: Retrieve historical + new data and engineer features.
+    # RDS loading has already committed.
     try:
         training_data = prepare_combined_training_data()
 
@@ -86,18 +92,29 @@ def main():
         print(f"Available model features: {len(FEATURES)}")
         print(f"Fraud rate: {training_data['is_fraud'].mean():.2%}")
 
-    except Exception as e:
-        print(
-            f"\nPost-load training preparation failed: {e}",
-            file=sys.stderr,
+        if args.skip_retrain:
+            print("\nModel retraining skipped.")
+            return 0
+
+        # Stage 3: Retrain all latest models using prepared data.
+        print("\nStarting automated model retraining...")
+
+        retrain_latest_models(
+            training_data=training_data,
+            batch="incoming"
         )
+
+        print("\nAutomated model retraining completed.")
+
+    except Exception as e:
+        print(f"\nPost-load processing failed: {e}", file=sys.stderr)
         print(
             "The incoming batch was already committed to RDS.",
-            file=sys.stderr,
+            file=sys.stderr
         )
         return 1
 
-    print("\nETL and feature preparation completed successfully.")
+    print("\nETL and automated retraining completed successfully.")
     return 0
 
 
