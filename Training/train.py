@@ -236,14 +236,16 @@ def _read_rds():
         return engineer_features(_cast(fetch_training_data(conn)))
 
 
-def load_split(source="rds"):
+def load_split(source="rds", prepared_data=None):
     """Load every labelled order with its features and split them 80/20 by customer.
 
     source: "rds" reads the RDS tables, "csv" reads cleaned/*_clean.csv (written by notebook 1).
     Returns (train, test, split_id). split_id is a fingerprint of the test orders: runs with the
     same split_id were tested on the same orders.
     """
-    if source == "csv":
+    if prepared_data is not None:
+        data = prepared_data
+    elif source == "csv":
         data = _read_csv()
     elif source == "rds":
         data = _read_rds()
@@ -499,7 +501,7 @@ def train_member(member, version=None, quick=False, batch="base", source="rds"):
     return model, metrics, fig
 
 
-def train_all(batch, source="rds", latest_only=True):
+def train_all(batch, source="rds", latest_only=True, prepared_data=None):
     """Retrain every member's latest version (every version with latest_only=False) and log them.
 
     This is what the ETL pipeline calls after loading a batch: all models are trained on one split
@@ -516,7 +518,11 @@ def train_all(batch, source="rds", latest_only=True):
         else:
             versions += member_versions[-1:] if latest_only else member_versions
 
-    train, test, split_id = load_split(source)  # not load_data(): the batch has just been loaded
+    # not load_data(): the batch has just been loaded
+    train, test, split_id = load_split(
+        source,
+        prepared_data=prepared_data
+    )
     print(f"Training {len(versions)} models on {len(train) + len(test):,} orders. Split: {split_id}")
     rows = []
     for v in versions:
