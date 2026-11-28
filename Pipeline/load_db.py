@@ -48,10 +48,78 @@ def upsert(conn, table, df):
         print(f"{table} now has {cur.fetchone()[0]} rows")
 
 
+def skip_unknown_customer_labels(conn, labels):
+    """Skip labels referencing customers or orders absent from RDS."""
+    if labels.empty:
+        return labels
+
+    def get_existing_keys(table, key_column):
+        columns = ["country_code", key_column]
+        keys = list(
+            labels[columns].drop_duplicates().itertuples(
+                index=False, name=None
+            )
+        )
+
+        existing = set()
+
+        with conn.cursor() as cur:
+            for i in range(0, len(keys), 200):
+                chunk = keys[i:i + 200]
+                placeholders = ", ".join(["(%s, %s)"] * len(chunk))
+                parameters = [value for key in chunk for value in key]
+
+                cur.execute(
+                    f"SELECT country_code, {key_column} FROM {table} "
+                    f"WHERE (country_code, {key_column}) "
+                    f"IN ({placeholders})",
+                    parameters,
+                )
+                existing.update(cur.fetchall())
+
+        return existing
+
+    existing_customers = get_existing_keys("customers", "customer_id")
+    existing_orders = get_existing_keys("orders", "order_id")
+
+    customer_valid = [
+        key in existing_customers
+        for key in labels[
+            ["country_code", "customer_id"]
+        ].itertuples(index=False, name=None)
+    ]
+
+    order_valid = [
+        key in existing_orders
+        for key in labels[
+            ["country_code", "order_id"]
+        ].itertuples(index=False, name=None)
+    ]
+
+    keep = [
+        customer_ok and order_ok
+        for customer_ok, order_ok in zip(customer_valid, order_valid)
+    ]
+
+    skipped = len(labels) - sum(keep)
+
+    if skipped:
+        print(
+            f"Skipped {skipped} labels: "
+            f"{customer_valid.count(False)} missing-customer references, "
+            f"{order_valid.count(False)} missing-order references "
+            "(some may overlap)."
+        )
+
+    return labels.loc[keep].copy()
+
+
 def load_to_rds(conn, customers, orders, labels):
     try:
         upsert(conn, "customers", customers)
         upsert(conn, "orders", orders)
+
+        labels = skip_unknown_customer_labels(conn, labels)
         upsert(conn, "labels", labels)
 
         conn.commit()

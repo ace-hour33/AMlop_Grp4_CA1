@@ -9,6 +9,9 @@ from .ingestion import ingest_batch
 from .load_db import connect, load_cleaned_batch
 from .training_data import fetch_training_data
 from .retraining import retrain_latest_models
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
 
 from DataProcessing.cleaning import (
     clean_customers,
@@ -41,7 +44,8 @@ def prepare_combined_training_data(limit=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="SP-buy Fraud Detection ETL Pipeline"
+        description="SP-buy Fraud Detection ETL Pipeline",
+        allow_abbrev=False
     )
 
     parser.add_argument("--customers", required=True)
@@ -52,8 +56,23 @@ def main():
         action="store_true",
         help="Skip model retraining for ETL-only testing"
     )
+    parser.add_argument(
+        "--batch",
+        help="Optional batch name for identifying MLflow experiments"
+    )
 
     args = parser.parse_args()
+
+    # Use the orders filename as the default batch label.
+    filename = Path(urlparse(args.orders).path).stem
+    default_batch = filename.removeprefix("orders_") or "batch"
+
+    # Add a UTC timestamp to distinguish repeated ETL executions.
+    batch_label = args.batch or default_batch
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    batch_id = f"{batch_label}-{timestamp}"
+
+    print(f"ETL batch ID: {batch_id}")
 
     # Stage 1: Ingest, clean and commit the incoming batch.
     try:
@@ -102,7 +121,7 @@ def main():
 
         retrain_latest_models(
             training_data=training_data,
-            batch="incoming"
+            batch=batch_id
         )
 
         print("\nAutomated model retraining completed.")
