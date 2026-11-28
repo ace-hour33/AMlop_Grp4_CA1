@@ -24,6 +24,7 @@ import pkgutil
 import sys
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -507,10 +508,12 @@ def train_all(batch, source="rds", latest_only=True, prepared_data=None):
     This is what the ETL pipeline calls after loading a batch: all models are trained on one split
     of the data that's in RDS now. Prints the results sorted by PRIMARY_METRIC. A model that fails
     doesn't stop the others; the failures are printed at the end and raised as a RuntimeError.
+    Baselines (baseline_*.py) are skipped: they're logged once by hand to compare against.
+    Each model uploads to MLflow in the background while the next one trains.
     """
     experiment = _start_mlflow()
     versions, failed = [], []
-    for member in member_names():
+    for member in [m for m in member_names() if not m.startswith("baseline_")]:
         try:
             member_versions = load_versions(member)
         except Exception:
@@ -525,14 +528,26 @@ def train_all(batch, source="rds", latest_only=True, prepared_data=None):
     )
     print(f"Training {len(versions)} models on {len(train) + len(test):,} orders. Split: {split_id}")
     rows = []
-    for v in versions:
-        try:
-            _check_problem_and_change(v)
-            model, metrics, fig = _fit_and_evaluate(v, train, test)
-            _log_run(v, batch, source, split_id, model, metrics, fig, train, test)
-            rows.append({"run": v.run_name(batch), **metrics})
-        except Exception:
-            failed.append((v.run_name(batch), traceback.format_exc()))
+    # Training uses every core but uploading mostly waits on the network, so each upload runs in a
+    # thread while the next model trains. MLflow keeps the active run per thread.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        uploads = []
+        for v in versions:
+            try:
+                _check_problem_and_change(v)
+                model, metrics, fig = _fit_and_evaluate(v, train, test)
+            except Exception:
+                failed.append((v.run_name(batch), traceback.format_exc()))
+                continue
+            upload = pool.submit(_log_run, v, batch, source, split_id, model, metrics, fig, train, test)
+            uploads.append((v, metrics, upload))
+
+        for v, metrics, upload in uploads:
+            try:
+                upload.result()
+                rows.append({"run": v.run_name(batch), **metrics})
+            except Exception:
+                failed.append((v.run_name(batch), traceback.format_exc()))
 
     if rows:
         results = pd.DataFrame(rows).sort_values(PRIMARY_METRIC, ascending=False)
