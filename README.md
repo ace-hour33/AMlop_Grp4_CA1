@@ -158,15 +158,17 @@ python -m pip install pandas
 Run the following command from the repository root:
 
 ```powershell
-python Pipeline/pipeline.py --customers "CUSTOMERS_URL" --orders "ORDERS_URL" --labels "LABELS_URL"
+python -m Pipeline.pipeline --customers "CUSTOMERS_URL" --orders "ORDERS_URL" --labels "LABELS_URL" --batch "test"
 ```
 
 Replace the placeholders with the corresponding CSV URLs.
 
+The `--batch` option is optional. It labels MLflow runs for easier filtering. If omitted, the pipeline derives a label from the orders filename. Every run receives a unique timestamp.
+
 To view available command-line arguments:
 
 ```powershell
-python Pipeline/pipeline.py --help
+python -m Pipeline.pipeline --help
 ```
 
 ### Current Functionality
@@ -176,7 +178,7 @@ python Pipeline/pipeline.py --help
 - Preserve identifiers and country codes as strings.
 - Report the number of records retrieved.
 
-### Planned Functionality
+### Implemented Functionality
 
 - Shared data cleaning and transformation.
 - Automated loading into AWS RDS MySQL.

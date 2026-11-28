@@ -89,7 +89,7 @@ python -m unittest Tests.test_retraining_integration -v
 
 These tests mock external systems to check stage ordering, failures, and reuse of prepared training data. They **do not prove** real RDS/MLflow connectivity or the 180-second target.
 
-After the separate #16 branch is merged or checked out, its logging tests can be run with:
+MLflow logging tests can be run with:
 
 ```powershell
 python -m unittest Tests.test_automated_mlflow -v
@@ -124,4 +124,26 @@ Only run this when the team approves access to the live RDS database. Check that
 - Retain console output and MLflow evidence for the final CA1 demo/Q&A.
 - Update the GitHub task and PR status only after reviewing the test evidence and merging the appropriate dependent PRs.
 
-**Current verification status (2026-11-27):** Mocked orchestration, failure handling and MLflow logging checks passed; the live ETL test passed with cleanup. Full end-to-end MLflow logging and a successful 180-second benchmark are **not yet verified**.
+**Verification status (2026-11-28):** All 15 automated tests passed. The live ETL-only test passed. Full live MLflow integration and the 180-second benchmark remain unverified.
+
+## 8. Latest Demo Updates
+
+- The optional `--batch` argument identifies MLflow runs.
+- Each execution receives a unique timestamp.
+- The `--skip` abbreviation is rejected.
+- Live test files are safe to import without executing.
+
+### Automated Tests
+
+Run all 15 tests without AWS access:
+
+`python -m unittest discover -s Tests -p "test_*.py"`
+
+### Full Live Benchmark
+
+Run only with team approval and working RDS/MLflow services:
+
+`python -m Tests.test_full_pipeline_live`
+
+The live benchmark uses the `live-test` batch label.
+Confirm successful MLflow logging and runtime below 180 seconds.
