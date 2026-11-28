@@ -511,6 +511,9 @@ def train_all(batch, source="rds", latest_only=True, prepared_data=None):
     experiment = _start_mlflow()
     versions, failed = [], []
     for member in member_names():
+        if member.startswith("baseline_"):
+            continue
+
         try:
             member_versions = load_versions(member)
         except Exception:
