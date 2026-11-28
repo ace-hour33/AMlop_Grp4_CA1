@@ -13,9 +13,15 @@ class TestOrphanLabels(unittest.TestCase):
         self.conn = MagicMock()
         cursor = self.conn.cursor.return_value.__enter__.return_value
 
-        cursor.fetchall.return_value = [
-            ("SG", "new0000001"),
-            ("SG", "old0000001"),
+        cursor.fetchall.side_effect = [
+            [
+                ("SG", "new0000001"),
+                ("SG", "old0000001"),
+            ],
+            [
+                ("SG", f"o{i:09d}")
+                for i in range(104)
+            ],
         ]
 
         self.customers = pd.DataFrame({
@@ -81,6 +87,38 @@ class TestOrphanLabels(unittest.TestCase):
 
         self.conn.rollback.assert_called_once()
         self.conn.commit.assert_not_called()
+
+    def test_missing_order_is_skipped(self):
+        labels = self.labels.copy()
+
+        # Valid customer, but the referenced order does not exist.
+        labels.loc[0, "order_id"] = "missing0001"
+
+        saved = {}
+
+        def fake_upsert(conn, table, data):
+            saved[table] = data.copy()
+
+        with patch.object(
+            load_db, "upsert", side_effect=fake_upsert
+        ):
+            load_db.load_to_rds(
+                self.conn,
+                self.customers,
+                self.orders,
+                labels,
+            )
+
+        # 7 unknown-customer labels + 1 missing-order label.
+        self.assertEqual(len(saved["labels"]), 96)
+
+        self.assertNotIn(
+            "missing0001",
+            saved["labels"]["order_id"].values,
+        )
+
+        self.conn.commit.assert_called_once()
+        self.conn.rollback.assert_not_called()
 
 
 if __name__ == "__main__":
