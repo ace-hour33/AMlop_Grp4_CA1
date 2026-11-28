@@ -128,6 +128,9 @@ Only run this when the team approves access to the live RDS database. Check that
 
 ## 8. Latest Demo Updates
 
+**Orphan-label handling:** Labels referencing customers missing from both the incoming batch and existing RDS are skipped and counted. Their orders remain loaded. Other database errors still trigger a transaction rollback.
+
+
 - The optional `--batch` argument identifies MLflow runs.
 - Each execution receives a unique timestamp.
 - The `--skip` abbreviation is rejected.

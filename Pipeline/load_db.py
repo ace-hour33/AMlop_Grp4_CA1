@@ -48,10 +48,52 @@ def upsert(conn, table, df):
         print(f"{table} now has {cur.fetchone()[0]} rows")
 
 
+def skip_unknown_customer_labels(conn, labels):
+    """Skip labels whose customers do not exist in RDS."""
+    if labels.empty:
+        return labels
+
+    columns = ["country_code", "customer_id"]
+    keys = list(
+        labels[columns].drop_duplicates().itertuples(
+            index=False, name=None
+        )
+    )
+
+    existing = set()
+
+    with conn.cursor() as cur:
+        for i in range(0, len(keys), 200):
+            chunk = keys[i:i + 200]
+            placeholders = ", ".join(["(%s, %s)"] * len(chunk))
+            parameters = [value for key in chunk for value in key]
+
+            cur.execute(
+                "SELECT country_code, customer_id FROM customers "
+                f"WHERE (country_code, customer_id) IN ({placeholders})",
+                parameters,
+            )
+            existing.update(cur.fetchall())
+
+    keep = [
+        key in existing
+        for key in labels[columns].itertuples(index=False, name=None)
+    ]
+
+    skipped = len(labels) - sum(keep)
+
+    if skipped:
+        print(f"Skipped {skipped} labels with unknown customers.")
+
+    return labels.loc[keep].copy()
+
+
 def load_to_rds(conn, customers, orders, labels):
     try:
         upsert(conn, "customers", customers)
         upsert(conn, "orders", orders)
+
+        labels = skip_unknown_customer_labels(conn, labels)
         upsert(conn, "labels", labels)
 
         conn.commit()
